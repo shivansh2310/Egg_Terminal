@@ -1,0 +1,22 @@
+# Python and local tooling
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+egg_api/.venv/
+
+# Scraper cache and runtime output
+egg_api/raw_html/
+egg_api/logs/
+
+# The API is maintained and deployed from its existing separate Git repository.
+/egg_api/
+
+# Local secrets
+.env
+.env.*
+.streamlit/secrets.toml
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
