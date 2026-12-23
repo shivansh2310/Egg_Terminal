@@ -6,10 +6,9 @@ from datetime import date, timedelta
 import plotly.express as px
 import streamlit as st
 
-from analytics.index_engine import latest_market_snapshot, national_index
 from analytics.market_metadata import market_metadata
 from services.api_client import APIError
-from services.cache import load_metadata, load_prices
+from services.cache import load_index, load_metadata, load_snapshot
 
 st.set_page_config(page_title="Indian Egg Market Terminal", page_icon="🥚", layout="wide")
 
@@ -24,7 +23,7 @@ h1, h2, h3 {letter-spacing: -.03em;}
 """, unsafe_allow_html=True)
 
 st.title("🥚 Indian Egg Market Terminal")
-st.caption("NECC market intelligence · Equal-weighted national benchmark")
+st.caption("NECC market intelligence · Equal-weighted national benchmark · ₹ per 100 eggs")
 
 default_url = os.getenv("EGG_API_URL", "http://localhost:8000")
 api_url = st.sidebar.text_input("API URL", default_url)
@@ -37,18 +36,18 @@ try:
     selected = st.sidebar.date_input("Analysis period", (default_start, maximum), minimum, maximum)
     start, end = selected if isinstance(selected, tuple) and len(selected) == 2 else (default_start, maximum)
     with st.spinner("Loading market prices from the API…"):
-        prices = load_prices(api_url, start, end)
+        index = load_index(api_url, start, end)
+        snapshot = load_snapshot(api_url, end)
 except (APIError, KeyError, ValueError) as exc:
     st.error("The NECC API is unavailable. Start it from `egg_api/`, then refresh this page.")
     st.code(str(exc))
     st.stop()
 
-index = national_index(prices)
-snapshot = latest_market_snapshot(prices)
 if index.empty or snapshot.empty:
     st.warning("No prices were returned for this period.")
     st.stop()
 
+st.caption(f"Observed quotes · {end:%d %b %Y} · {len(snapshot)} reporting markets")
 latest = index.iloc[-1]
 daily_change = latest["return"] * 100
 high = snapshot.loc[snapshot["price"].idxmax()]
@@ -71,11 +70,11 @@ with left:
 with right:
     st.subheader("Market movers")
     movers = snapshot[["market", "price", "1D"]].head(8).copy()
-    st.dataframe(movers.style.format({"price": "₹{:.2f}", "1D": "{:+.2f}%"}), hide_index=True, use_container_width=True)
+    st.dataframe(movers.style.format({"price": "₹{:.2f}", "1D": "{:+.2f}%"}, na_rep="—"), hide_index=True, use_container_width=True)
 
 st.subheader("Latest city prices")
 st.dataframe(
-    snapshot.style.format({"price": "₹{:.2f}", "1D": "{:+.2f}%", "7D": "{:+.2f}%", "30D": "{:+.2f}%"}),
+    snapshot.style.format({"price": "₹{:.2f}", "1D": "{:+.2f}%", "7D": "{:+.2f}%", "30D": "{:+.2f}%"}, na_rep="—"),
     hide_index=True,
     use_container_width=True,
 )

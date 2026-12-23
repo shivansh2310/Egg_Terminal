@@ -22,16 +22,16 @@ except (APIError, KeyError, ValueError) as exc:
     st.error(f"Could not load API data: {exc}")
     st.stop()
 
-target_options = ["National Index"] + markets
+target_options = ["National mean price"] + markets
 a, b, c = st.columns(3)
 target = a.selectbox("Target", target_options)
 model = b.selectbox("Model", ["Exponential smoothing", "ARIMA", "7-day seasonal naive"])
 horizon = c.selectbox("Horizon", [7, 30], index=1)
-series = prepare_series(prices, None if target == "National Index" else target)
+series = prepare_series(prices, None if target == "National mean price" else target)
 
 try:
     with st.spinner(f"Fitting {model}…"):
-        result = forecast_prices(series, horizon=horizon, model=model)
+        result = forecast_prices(series, horizon=horizon, model=model, test_days=horizon, folds=3)
 except (ValueError, RuntimeError) as exc:
     st.error(str(exc))
     st.stop()

@@ -26,7 +26,7 @@ series = prices.sort_values("date").drop_duplicates("date", keep="last")
 if series.empty:
     st.warning("No observations found.")
     st.stop()
-returns = series["price"].pct_change()
+returns = series["price"].pct_change(fill_method=None)
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("Latest", f"₹{series['price'].iloc[-1]:.2f}")
 c2.metric("Mean", f"₹{series['price'].mean():.2f}")

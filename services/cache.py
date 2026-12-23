@@ -18,3 +18,13 @@ def load_metadata(api_url: str) -> tuple[dict, list[str]]:
     client = EggPriceClient(api_url)
     return client.date_range(), client.markets()
 
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def load_index(api_url: str, start: date, end: date, weighted: bool = False):
+    return EggPriceClient(api_url).index(start, end, weighted)
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def load_snapshot(api_url: str, end: date):
+    return EggPriceClient(api_url).snapshot(end)

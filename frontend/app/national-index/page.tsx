@@ -1,40 +1,74 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { api, IndexRecord } from '@/lib/api';
-import dynamic from 'next/dynamic';
+import { useState } from 'react';
+import { useFeed, useTerminal } from '@/components/Terminal';
+import { Series } from '@/components/Chart';
+import { dateLabel, startOf, type Point } from '@/lib/api';
+import { Heading, Panel, Period, Result, Export } from '@/components/ui';
 
-const Plot = dynamic(() => import('react-plotly.js'), { ssr: false });
-
-export default function NationalIndex() {
-  const [equalIndex, setEqualIndex] = useState<IndexRecord[]>([]);
-  const [weightedIndex, setWeightedIndex] = useState<IndexRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    Promise.all([api.index({ weighted: false }), api.index({ weighted: true })]).then(([eq, wt]) => {
-      setEqualIndex(eq.index);
-      setWeightedIndex(wt.index);
-      setLoading(false);
-    });
-  }, []);
-
-  if (loading) return <div className="py-12 text-center">Loading...</div>;
-
+export default function National() {
+  const { data } = useTerminal();
+  const [days, set] = useState(365);
+  const start_date = startOf(data.latest.date, days);
+  const equal = useFeed<{ index: Point[] }>('/analytics/index', { start_date });
+  const weighted = useFeed<{ index: Point[] }>('/analytics/index', { start_date, weighted: true });
   return (
-    <div>
-      <h1 className="text-2xl font-bold mb-6">National Egg Index</h1>
-      <div className="chart-container">
-        <Plot
-          data={[
-            { x: equalIndex.map(d => d.date), y: equalIndex.map(d => d.index), type: 'scatter', mode: 'lines', name: 'Equal Weighted', line: { color: '#f5b642' } },
-            { x: weightedIndex.map(d => d.date), y: weightedIndex.map(d => d.index), type: 'scatter', mode: 'lines', name: 'Population Weighted', line: { color: '#4fc3f7' } },
-          ]}
-          layout={{ paper_bgcolor: '#101f2b', plot_bgcolor: '#101f2b', font: { color: '#e8edf2' }, xaxis: { gridcolor: '#243746' }, yaxis: { gridcolor: '#243746', title: 'Index (base 100)' }, legend: { font: { color: '#e8edf2' } }, margin: { l: 50, r: 20, t: 10, b: 40 }, height: 500 }}
-          config={{ displayModeBar: false }}
-          useResizeHandler
-          style={{ width: '100%' }}
-        />
-      </div>
-    </div>
+    <>
+      <Heading
+        title="National Egg Index"
+        subtitle={
+          'Base 100 on ' +
+          dateLabel(data.base_date) +
+          ' · Daily changes compare markets reporting on both days.'
+        }
+      >
+        <Period days={days} set={set} />
+      </Heading>
+      <Result query={equal}>
+        {(a) => (
+          <Result query={weighted}>
+            {(b) => {
+              const dates = a.index.map((i) => i.date);
+              const lines = [a, b].map((r, i) => ({
+                name: i ? 'Population proxy' : 'Equal weight',
+                data: r.index.map((p) => p.index),
+              }));
+              const drawdown = lines.map((l) => {
+                let peak = 0;
+                return {
+                  ...l,
+                  data: l.data.map((v) => {
+                    if (!v) return null;
+                    peak = Math.max(peak, v);
+                    return (v / peak - 1) * 100;
+                  }),
+                };
+              });
+              return (
+                <>
+                  <Panel
+                    title="Benchmark comparison"
+                    tools={
+                      <Export
+                        name="national-index"
+                        rows={a.index.map((p, i) => ({ ...p, population_index: b.index[i]?.index }))}
+                      />
+                    }
+                  >
+                    <Series dates={dates} lines={lines} />
+                    <p className="note">
+                      Population weights are indicative estimates. Each series keeps its original base when
+                      the visible period changes.
+                    </p>
+                  </Panel>
+                  <Panel title="Drawdown from period peak">
+                    <Series dates={dates} lines={drawdown} percent height={270} />
+                  </Panel>
+                </>
+              );
+            }}
+          </Result>
+        )}
+      </Result>
+    </>
   );
 }

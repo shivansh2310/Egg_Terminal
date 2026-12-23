@@ -1,127 +1,128 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { api } from '@/lib/api';
-import dynamic from 'next/dynamic';
-
-const Plot = dynamic(() => import('react-plotly.js'), { ssr: false });
-
-export default function Network() {
-  const [nodes, setNodes] = useState<Record<string, unknown>[]>([]);
-  const [edges, setEdges] = useState<Record<string, unknown>[]>([]);
-  const [centrality, setCentrality] = useState<Record<string, unknown>[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    api.network({ kind: 'correlation', threshold: 0.5 }).then(res => {
-      setNodes(res.nodes);
-      setEdges(res.edges);
-      setCentrality(res.centrality);
-      setLoading(false);
-    });
-  }, []);
-
-  if (loading) return <div className="py-12 text-center">Loading...</div>;
-
-  const nodePositions = new Map<string, { x: number; y: number }>();
-  nodes.forEach((node, i) => {
-    const angle = (2 * Math.PI * i) / nodes.length;
-    const radius = 1;
-    nodePositions.set(node.id as string, {
-      x: radius * Math.cos(angle),
-      y: radius * Math.sin(angle),
-    });
+import { useState } from 'react';
+import { useFeed, useTerminal } from '@/components/Terminal';
+import { Chart } from '@/components/Chart';
+import { Heading, Panel, Select, Result, Export } from '@/components/ui';
+import { type Network, number, startOf, marketName } from '@/lib/api';
+export default function Graph() {
+  const { data } = useTerminal();
+  const [mode, set] = useState('Correlation'),
+    [threshold, choose] = useState('0.50'),
+    [lag, lagSet] = useState('1');
+  const lead = mode === 'Lead–lag';
+  const query = useFeed<Network>('/analytics/network', {
+    kind: lead ? 'lead_lag' : 'correlation',
+    threshold,
+    lag,
+    start_date: startOf(data.latest.date, 730),
   });
-
-  const edgeX: (number | null)[] = [];
-  const edgeY: (number | null)[] = [];
-  edges.forEach(edge => {
-    const source = nodePositions.get(edge.source as string);
-    const target = nodePositions.get(edge.target as string);
-    if (source && target) {
-      edgeX.push(source.x, target.x, null);
-      edgeY.push(source.y, target.y, null);
-    }
-  });
-
-  const nodeX: number[] = [];
-  const nodeY: number[] = [];
-  const nodeText: string[] = [];
-  nodes.forEach(node => {
-    const pos = nodePositions.get(node.id as string);
-    if (pos) {
-      nodeX.push(pos.x);
-      nodeY.push(pos.y);
-      nodeText.push(node.id as string);
-    }
-  });
-
   return (
-    <div>
-      <h1 className="text-2xl font-bold mb-6">Market Network</h1>
-      <div className="chart-container mb-6">
-        <h2 className="text-lg font-semibold mb-3">Network Graph</h2>
-        <Plot
-          data={[
-            {
-              x: edgeX,
-              y: edgeY,
-              type: 'scatter',
-              mode: 'lines',
-              line: { color: '#243746', width: 1 },
-              hoverinfo: 'none',
-              showlegend: false,
-            },
-            {
-              x: nodeX,
-              y: nodeY,
-              type: 'scatter',
-              mode: 'markers+text',
-              marker: { size: 10, color: '#f5b642' },
-              text: nodeText,
-              textposition: 'top center',
-              textfont: { size: 10, color: '#e8edf2' },
-              hoverinfo: 'text',
-              showlegend: false,
-            },
-          ]}
-          layout={{
-            paper_bgcolor: '#101f2b',
-            plot_bgcolor: '#101f2b',
-            font: { color: '#e8edf2' },
-            xaxis: { visible: false, showgrid: false, zeroline: false },
-            yaxis: { visible: false, showgrid: false, zeroline: false, scaleanchor: 'x' },
-            margin: { l: 10, r: 10, t: 10, b: 10 },
-            height: 500,
-            showlegend: false,
+    <>
+      <Heading
+        title="Market network"
+        subtitle="Two years of market returns · Drag nodes or zoom to explore relationships."
+      />
+      <div className="controls">
+        <Select
+          label="Network"
+          value={mode}
+          options={['Correlation', 'Lead–lag']}
+          onChange={(s) => {
+            set(s);
+            choose(s === 'Correlation' ? '0.50' : '0.20');
           }}
-          config={{ displayModeBar: false }}
-          useResizeHandler
-          style={{ width: '100%' }}
         />
+        <Select
+          label="Absolute correlation"
+          value={threshold}
+          options={['0.10', '0.20', '0.35', '0.50', '0.65', '0.80', '0.90']}
+          onChange={choose}
+        />
+        {lead && (
+          <Select label="Lag (days)" value={lag} options={['1', '2', '3', '5', '7']} onChange={lagSet} />
+        )}
       </div>
-      <div className="chart-container">
-        <h2 className="text-lg font-semibold mb-3">Centrality Ranking</h2>
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-gray-400 border-b border-[#243746]">
-              <th className="text-left py-1">Market</th>
-              <th className="text-right py-1">Degree</th>
-              <th className="text-right py-1">Betweenness</th>
-              <th className="text-right py-1">Eigenvector</th>
-            </tr>
-          </thead>
-          <tbody>
-            {centrality.map((c, i) => (
-              <tr key={i} className="border-b border-[#243746]/50">
-                <td className="py-1">{c.market as string}</td>
-                <td className="text-right">{(c.degree as number)?.toFixed(2)}</td>
-                <td className="text-right">{(c.betweenness as number)?.toFixed(4)}</td>
-                <td className="text-right">{(c.eigenvector as number)?.toFixed(4)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+      <Result query={query}>
+        {({ centrality, nodes, edges }) => (
+          <>
+            <Panel title={nodes.length + ' markets · ' + edges.length + ' connections'}>
+              {!edges.length && (
+                <p className="note">No connections meet this threshold. Select a lower correlation.</p>
+              )}
+              <Chart
+                label="Market relationships"
+                height={520}
+                option={{
+                  tooltip: { trigger: 'item' },
+                  series: [
+                    {
+                      type: 'graph',
+                      layout: 'circular',
+                      roam: true,
+                      draggable: true,
+                      left: '20%',
+                      right: '20%',
+                      top: '12%',
+                      bottom: '12%',
+                      label: {
+                        show: true,
+                        color: '#dce5f0',
+                        fontSize: 11,
+                        formatter: (p) => marketName(p.name),
+                      },
+                      emphasis: { focus: 'adjacency' },
+                      edgeSymbol: ['none', lead ? 'arrow' : 'none'],
+                      edgeSymbolSize: 6,
+                      data: centrality.map((c) => ({
+                        name: c.market,
+                        value: +c.eigenvector.toFixed(3),
+                        symbolSize: 9 + c.eigenvector * 45,
+                      })),
+                      links: edges.map((e) => ({
+                        ...e,
+                        value: +e.correlation.toFixed(3),
+                        lineStyle: {
+                          color: e.correlation < 0 ? '#ff7685' : '#65b4ff',
+                          opacity: 0.4,
+                          width: Math.abs(e.correlation) * 2,
+                        },
+                      })),
+                    },
+                  ],
+                }}
+              />
+              <p className="note">
+                Node size reflects eigenvector centrality. Blue edges represent positive correlation and
+                pink edges negative correlation. Timing relationships alone cannot establish causation.
+              </p>
+            </Panel>
+            <Panel title="Centrality ranking" tools={<Export rows={centrality} name="network" />}>
+              <div className="scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Market</th>
+                      <th>Degree</th>
+                      <th>Betweenness</th>
+                      <th>Eigenvector</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {centrality.map((c) => (
+                      <tr key={c.market}>
+                        <td>{c.market}</td>
+                        <td>{number(c.degree, 3)}</td>
+                        <td>{number(c.betweenness, 3)}</td>
+                        <td>{number(c.eigenvector, 3)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Panel>
+          </>
+        )}
+      </Result>
+    </>
   );
 }

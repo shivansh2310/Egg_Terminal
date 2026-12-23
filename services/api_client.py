@@ -35,10 +35,21 @@ class EggPriceClient:
         return self._get("/health")
 
     def markets(self) -> list[str]:
-        return self._get("/prices/markets").get("markets", [])
+        return self._get("/prices/markets", {"category": "NECC", "active_only": True}).get("markets", [])
 
     def date_range(self) -> dict[str, str]:
         return self._get("/prices/date-range")
+
+    def index(self, start, end, weighted=False):
+        payload = self._get("/analytics/index", {"start_date": start, "end_date": end, "weighted": weighted})
+        frame = pd.DataFrame(payload["index"])
+        frame["date"] = pd.to_datetime(frame.date)
+        return frame
+
+    def snapshot(self, end):
+        from datetime import timedelta
+        payload = self._get("/analytics/snapshot", {"start_date": end - timedelta(days=30), "end_date": end})
+        return pd.DataFrame(payload["snapshot"]).fillna(float("nan"))
 
     def prices(
         self,
@@ -47,13 +58,14 @@ class EggPriceClient:
         end_date: date | str | None = None,
         market: str | None = None,
         category: str = "NECC",
-        use_filled: bool = True,
+        use_filled: bool = False,
         page_size: int = 10_000,
     ) -> pd.DataFrame:
         params: dict[str, Any] = {
             "category": category,
             "use_filled": str(use_filled).lower(),
             "limit": page_size,
+            "exact": True,
         }
         for key, value in {
             "start_date": start_date,
@@ -78,6 +90,6 @@ class EggPriceClient:
         if not frame.empty:
             frame["date"] = pd.to_datetime(frame["date"])
             frame["price"] = pd.to_numeric(frame["price"], errors="coerce")
-            frame = frame.dropna(subset=["date", "price"])
+            frame = frame.dropna(subset=["date"])
         return frame
 

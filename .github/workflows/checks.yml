@@ -1,0 +1,57 @@
+name: Terminal checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:8000
+      NEXT_TELEMETRY_DISABLED: '1'
+      REFRESH_TIME: ''
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the paired API revision
+        id: api
+        run: |
+          grep -Ex '[a-f0-9]{40}' api-revision.txt
+          echo "sha=$(cat api-revision.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: shivansh2310/NECC-EGG_Price-RESTAPI
+          ref: ${{ steps.api.outputs.sha }}
+          path: egg_api
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: |
+          python -m venv .venv
+          python -m venv egg_api/.venv
+          .venv/bin/python -m pip install -r requirements.txt
+          egg_api/.venv/bin/python -m pip install -r egg_api/requirements.txt pytest
+          npm ci --prefix frontend
+      - name: Check analytics parity, tests and frontend build
+        run: make check
+      - name: Exercise both services
+        run: |
+          cd frontend
+          npx playwright install --with-deps chromium
+          cd ..
+          (cd egg_api && exec .venv/bin/python -m uvicorn api:app --host 127.0.0.1 --port 8000) &
+          API_PID=$!
+          (cd frontend && exec node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3000) &
+          WEB_PID=$!
+          trap 'kill "$API_PID" "$WEB_PID" || true' EXIT
+          curl -fsS --retry 10 --retry-delay 2 --retry-connrefused http://127.0.0.1:8000/health
+          curl -fsS --retry 10 --retry-delay 2 --retry-connrefused http://127.0.0.1:3000/dashboard -o /dev/null
+          npm test --prefix frontend
+          .venv/bin/python scripts/check_performance.py

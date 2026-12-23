@@ -29,7 +29,11 @@ tab_pca, tab_coint, tab_breaks, tab_regimes = st.tabs(["PCA", "Cointegration", "
 with tab_pca:
     st.caption("PCA summarizes shared daily-return movements; loading signs are arbitrary, while magnitudes show exposure.")
     summary, loadings = principal_components(prices)
-    st.plotly_chart(px.bar(summary, x="component", y="explained_variance", title="Explained variance", template="plotly_dark", text_auto=".1%"), use_container_width=True)
+    if summary.empty:
+        st.warning("At least two varying markets with 30 shared returns are required.")
+    else:
+        st.caption(f"{len(loadings)} markets · {summary.attrs['observations']} common dates · 80% minimum return coverage")
+        st.plotly_chart(px.bar(summary, x="component", y="explained_variance", title="Explained variance", template="plotly_dark", text_auto=".1%"), use_container_width=True)
     if not loadings.empty:
         heat = loadings.set_index("market")
         st.plotly_chart(px.imshow(heat, color_continuous_scale="RdBu_r", color_continuous_midpoint=0, aspect="auto", title="Market factor loadings", template="plotly_dark"), use_container_width=True)

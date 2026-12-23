@@ -46,3 +46,23 @@ def test_volatility_regimes_are_valid():
     series = pd.Series(100 * np.exp(np.cumsum(rng.normal(0, .01, 500))), index=dates)
     result = volatility_regimes(series).dropna()
     assert set(result["regime"]) == {"Low", "Normal", "High"}
+
+
+def test_pca_uses_common_dates_and_excludes_sparse_and_constant_series():
+    prices = related_prices(100)
+    prices.loc[prices.index[50], "price"] = np.nan
+    sparse = prices[prices.market == "A"].iloc[:42].assign(market="Sparse")
+    constant = prices[prices.market == "B"].assign(market="Constant", price=50)
+    summary, loadings = principal_components(pd.concat([prices, sparse, constant]))
+    assert set(loadings.market) == {"A", "B", "C"}
+    # Missing day 50 removes both adjacent returns, not just the missing price.
+    assert summary.attrs["observations"] == 97
+    matrix = prices.pivot(index="date", columns="market", values="price")
+    complete = matrix.pct_change(fill_method=None).dropna()
+    eigenvalues = np.linalg.eigvalsh(complete.corr())[::-1]
+    np.testing.assert_allclose(summary.explained_variance, eigenvalues / eigenvalues.sum())
+
+
+def test_pca_refuses_short_or_constant_samples():
+    assert principal_components(related_prices(30))[0].empty
+    assert principal_components(related_prices().assign(price=400))[0].empty
